@@ -1,7 +1,9 @@
+
 using System.Windows;
 
-namespace WindowsCleaner;
-
-public partial class App : Application
+namespace WindowsCleaner
 {
+    public partial class App : Application
+    {
+    }
 }

@@ -1,385 +1,389 @@
 
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace WindowsCleaner;
-
-public partial class MainWindow : Window
+namespace WindowsCleaner.App
 {
-    private readonly DispatcherTimer _monitorTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private TextBlock? _cpuText;
-    private TextBlock? _ramText;
-    private TextBlock? _diskText;
-    private TextBlock? _cleanerSummary;
-    private ListBox? _cleanerList;
-    private readonly List<string> _cleanableFiles = [];
-
-    public MainWindow()
+    public partial class MainWindow : Window
     {
-        InitializeComponent();
-        ShowDashboard();
-        _monitorTimer.Tick += (_, _) => UpdateTelemetry();
-        _monitorTimer.Start();
-    }
+        private TextBlock _cpuText;
+        private TextBlock _ramText;
+        private TextBlock _diskText;
+        private TextBlock _statusText;
+        private readonly DispatcherTimer _timer;
+        private readonly Process _currentProcess;
 
-    private void Dashboard_Click(object sender, RoutedEventArgs e) => ShowDashboard();
-    private void Cleaner_Click(object sender, RoutedEventArgs e) => ShowCleaner();
-    private void Monitor_Click(object sender, RoutedEventArgs e) => ShowMonitor();
-    private void Settings_Click(object sender, RoutedEventArgs e) => ShowSettings();
-
-    private void SetPage(string title, string subtitle, UIElement content)
-    {
-        PageTitle.Text = title;
-        PageSubtitle.Text = subtitle;
-        PageHost.Content = content;
-    }
-
-    private Border Card(string title, string value, string detail)
-    {
-        var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Text = title, Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"), FontSize = 12 });
-
-        var valueText = new TextBlock
+        public MainWindow()
         {
-            Text = value,
-            FontSize = 27,
-            FontWeight = FontWeights.Bold,
-            Margin = new Thickness(0, 10, 0, 3)
-        };
+            InitializeComponent();
 
-        stack.Children.Add(valueText);
-        stack.Children.Add(new TextBlock { Text = detail, Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"), FontSize = 11 });
+            _currentProcess = Process.GetCurrentProcess();
 
-        if (title == "PROCESSADOR") _cpuText = valueText;
-        if (title == "MEMÓRIA") _ramText = valueText;
-        if (title == "ARMAZENAMENTO") _diskText = valueText;
+            Content = BuildLayout();
 
-        return new Border
-        {
-            Background = (System.Windows.Media.Brush)FindResource("Panel"),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(18),
-            Margin = new Thickness(0, 0, 12, 12),
-            Child = stack
-        };
-    }
-
-    private void ShowDashboard()
-    {
-        var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-        var intro = new Border
-        {
-            Background = (System.Windows.Media.Brush)FindResource("Panel2"),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(22),
-            Margin = new Thickness(0, 0, 0, 14)
-        };
-
-        intro.Child = new StackPanel
-        {
-            Children =
+            _timer = new DispatcherTimer
             {
-                new TextBlock { Text = "Seu computador, sob controle.", FontSize = 23, FontWeight = FontWeights.Bold },
-                new TextBlock { Text = "Acompanhe recursos do sistema e faça manutenções com segurança.", Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"), Margin = new Thickness(0, 7, 0, 0) }
-            }
-        };
+                Interval = TimeSpan.FromSeconds(2)
+            };
 
-        grid.Children.Add(intro);
+            _timer.Tick += (_, _) => UpdateTelemetry();
+            _timer.Start();
 
-        var cards = new UniformGrid { Columns = 3 };
+            UpdateTelemetry();
+        }
 
-        Card("PROCESSADOR", "Coletando…", "Uso atual");
-        cards.Children.Add(Card("PROCESSADOR", "Coletando…", "Uso atual"));
-        cards.Children.Add(Card("MEMÓRIA", "Coletando…", "Memória do processo"));
-        cards.Children.Add(Card("ARMAZENAMENTO", GetSystemDriveFree(), "Espaço livre na unidade do Windows"));
-
-        Grid.SetRow(cards, 1);
-        grid.Children.Add(cards);
-
-        var openCleaner = new Button
+        private UIElement BuildLayout()
         {
-            Content = "Abrir Cleaner",
-            Width = 140,
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-
-        openCleaner.Click += (_, _) => ShowCleaner();
-
-        var bottom = new Border
-        {
-            Background = (System.Windows.Media.Brush)FindResource("Panel"),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(18),
-            Margin = new Thickness(0, 4, 0, 0)
-        };
-
-        bottom.Child = new StackPanel
-        {
-            Children =
+            var root = new Grid
             {
-                new TextBlock { Text = "COMECE POR AQUI", FontWeight = FontWeights.Bold, FontSize = 13 },
-                new TextBlock { Text = "Abra Cleaner para analisar arquivos temporários antes de removê-los.", Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"), Margin = new Thickness(0, 8, 0, 12) },
-                openCleaner
-            }
-        };
+                Background = new SolidColorBrush(Color.FromRgb(15, 17, 25))
+            };
 
-        Grid.SetRow(bottom, 2);
-        grid.Children.Add(bottom);
-
-        SetPage("Dashboard", "Visão geral do seu computador", grid);
-        UpdateTelemetry();
-    }
-
-    private string GetSystemDriveFree()
-    {
-        try
-        {
-            var d = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
-            return $"{d.AvailableFreeSpace / 1024d / 1024 / 1024:N1} GB";
-        }
-        catch
-        {
-            return "Indisponível";
-        }
-    }
-
-    private void UpdateTelemetry()
-    {
-        if (_cpuText is not null)
-            _cpuText.Text = "Monitoramento ativo";
-
-        if (_ramText is not null)
-            _ramText.Text = $"{Process.GetCurrentProcess().WorkingSet64 / 1024 / 1024:N0} MB";
-
-        if (_diskText is not null)
-            _diskText.Text = GetSystemDriveFree();
-    }
-
-    private void ShowCleaner()
-    {
-        _cleanableFiles.Clear();
-
-        var panel = new DockPanel();
-        var actions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(0, 0, 0, 12)
-        };
-
-        var scan = new Button { Content = "Analisar temporários", Margin = new Thickness(0, 0, 8, 0) };
-        var clean = new Button
-        {
-            Content = "Excluir selecionados",
-            Background = (System.Windows.Media.Brush)FindResource("Accent")
-        };
-
-        actions.Children.Add(scan);
-        actions.Children.Add(clean);
-        DockPanel.SetDock(actions, Dock.Top);
-        panel.Children.Add(actions);
-
-        _cleanerSummary = new TextBlock
-        {
-            Text = "A análise não altera arquivos. Clique em Analisar temporários.",
-            Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"),
-            Margin = new Thickness(0, 0, 0, 10)
-        };
-
-        DockPanel.SetDock(_cleanerSummary, Dock.Top);
-        panel.Children.Add(_cleanerSummary);
-
-        _cleanerList = new ListBox
-        {
-            Background = (System.Windows.Media.Brush)FindResource("Panel"),
-            Foreground = (System.Windows.Media.Brush)FindResource("TextMain"),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(10)
-        };
-
-        panel.Children.Add(_cleanerList);
-
-        scan.Click += (_, _) => ScanTemp();
-        clean.Click += (_, _) => CleanTemp();
-
-        SetPage("Cleaner", "Analise primeiro; você decide o que será removido.", panel);
-    }
-
-    private void ScanTemp()
-    {
-        _cleanableFiles.Clear();
-        _cleanerList?.Items.Clear();
-
-        long bytes = 0;
-        string temp = Path.GetTempPath();
-
-        try
-        {
-            foreach (var file in Directory.EnumerateFiles(temp, "*", SearchOption.TopDirectoryOnly))
+            root.ColumnDefinitions.Add(new ColumnDefinition
             {
-                try
-                {
-                    var info = new FileInfo(file);
+                Width = new GridLength(220)
+            });
 
-                    if (!info.Exists || (DateTime.UtcNow - info.LastWriteTimeUtc).TotalDays < 1)
-                        continue;
+            root.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star)
+            });
 
-                    _cleanableFiles.Add(file);
-                    bytes += info.Length;
-                    _cleanerList?.Items.Add($"{info.Name}   •   {info.Length / 1024d:N1} KB");
-                }
-                catch { }
-            }
+            var sidebar = new StackPanel
+            {
+                Background = new SolidColorBrush(Color.FromRgb(21, 24, 35)),
+                Margin = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
 
-            _cleanerSummary!.Text =
-                $"{_cleanableFiles.Count} arquivos antigos encontrados • {bytes / 1024d / 1024:N2} MB estimados. Somente a pasta temporária do usuário foi analisada.";
+            var logo = new TextBlock
+            {
+                Text = "WINDOWS\nCLEANER",
+                FontSize = 23,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                Margin = new Thickness(22, 28, 10, 35)
+            };
+
+            sidebar.Children.Add(logo);
+
+            AddMenuButton(sidebar, "Dashboard", ShowDashboard);
+            AddMenuButton(sidebar, "Cleaner", ShowCleaner);
+            AddMenuButton(sidebar, "System Monitor", ShowMonitor);
+            AddMenuButton(sidebar, "Performance", ShowPerformance);
+            AddMenuButton(sidebar, "Network Tools", ShowNetwork);
+            AddMenuButton(sidebar, "Settings", ShowSettings);
+
+            Grid.SetColumn(sidebar, 0);
+            root.Children.Add(sidebar);
+
+            var main = new Grid
+            {
+                Margin = new Thickness(30)
+            };
+
+            Grid.SetColumn(main, 1);
+            root.Children.Add(main);
+
+            _mainContent = main;
+
+            ShowDashboard();
+
+            return root;
         }
-        catch (Exception ex)
+
+        private Grid _mainContent;
+
+        private void AddMenuButton(
+            Panel panel,
+            string title,
+            Action action)
         {
-            _cleanerSummary!.Text = $"Não foi possível analisar: {ex.Message}";
-        }
-    }
+            var button = new Button
+            {
+                Content = title,
+                Height = 45,
+                Margin = new Thickness(12, 4, 12, 4),
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(15, 0, 0, 0),
+                Background = new SolidColorBrush(Color.FromRgb(30, 34, 49)),
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                FontSize = 14,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
 
-    private void CleanTemp()
-    {
-        if (_cleanableFiles.Count == 0)
+            button.Click += (_, _) => action();
+
+            panel.Children.Add(button);
+        }
+
+        private void SetPage(string title, string description)
         {
-            MessageBox.Show(
-                "Faça uma análise primeiro e verifique se há arquivos elegíveis.",
-                "Windows Cleaner",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            return;
+            _mainContent.Children.Clear();
+
+            var page = new StackPanel();
+
+            page.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 30,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+
+            page.Children.Add(new TextBlock
+            {
+                Text = description,
+                FontSize = 14,
+                Foreground = new SolidColorBrush(Color.FromRgb(155, 163, 180)),
+                Margin = new Thickness(0, 0, 0, 25)
+            });
+
+            _mainContent.Children.Add(page);
+            _currentPage = page;
         }
 
-        var answer = MessageBox.Show(
-            $"Deseja tentar excluir {_cleanableFiles.Count} arquivos temporários antigos? Arquivos em uso serão ignorados.",
-            "Confirmar limpeza",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+        private StackPanel _currentPage;
 
-        if (answer != MessageBoxResult.Yes)
-            return;
+        private void ShowDashboard()
+        {
+            SetPage(
+                "Dashboard",
+                "Bem-vindo ao Windows Cleaner."
+            );
 
-        int deleted = 0;
+            var cards = new WrapPanel
+            {
+                Margin = new Thickness(0, 10, 0, 20)
+            };
 
-        foreach (var file in _cleanableFiles.ToArray())
+            _cpuText = AddCard(cards, "PROCESSADOR", "Coletando...");
+            _ramText = AddCard(cards, "MEMÓRIA", "Coletando...");
+            _diskText = AddCard(cards, "ARMAZENAMENTO", "Coletando...");
+
+            _currentPage.Children.Add(cards);
+
+            _statusText = new TextBlock
+            {
+                Text = "Windows Cleaner iniciado.",
+                FontSize = 14,
+                Foreground = new SolidColorBrush(Color.FromRgb(130, 145, 170)),
+                Margin = new Thickness(0, 15, 0, 0)
+            };
+
+            _currentPage.Children.Add(_statusText);
+        }
+
+        private TextBlock AddCard(
+            Panel panel,
+            string title,
+            string value)
+        {
+            var card = new Border
+            {
+                Width = 210,
+                Height = 125,
+                Margin = new Thickness(0, 0, 15, 15),
+                Padding = new Thickness(18),
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromRgb(28, 32, 46))
+            };
+
+            var content = new StackPanel();
+
+            content.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 12,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(145, 155, 180))
+            });
+
+            var valueText = new TextBlock
+            {
+                Text = value,
+                FontSize = 23,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                Margin = new Thickness(0, 15, 0, 0)
+            };
+
+            content.Children.Add(valueText);
+            card.Child = content;
+            panel.Children.Add(card);
+
+            return valueText;
+        }
+
+        private void UpdateTelemetry()
         {
             try
             {
-                File.Delete(file);
-                deleted++;
-            }
-            catch { }
-        }
+                _currentProcess.Refresh();
 
-        _cleanableFiles.Clear();
-        _cleanerList?.Items.Clear();
-
-        _cleanerSummary!.Text =
-            $"Limpeza concluída. {deleted} arquivos removidos; arquivos bloqueados ou sem permissão foram ignorados.";
-    }
-
-    private void ShowMonitor()
-    {
-        var stack = new StackPanel();
-
-        stack.Children.Add(new TextBlock
-        {
-            Text = "Processos em execução",
-            FontSize = 18,
-            FontWeight = FontWeights.Bold,
-            Margin = new Thickness(0, 0, 0, 10)
-        });
-
-        var refresh = new Button
-        {
-            Content = "Atualizar lista",
-            Width = 130,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 0, 0, 10)
-        };
-
-        var list = new DataGrid
-        {
-            AutoGenerateColumns = true,
-            IsReadOnly = true,
-            CanUserAddRows = false,
-            Background = (System.Windows.Media.Brush)FindResource("Panel"),
-            Foreground = (System.Windows.Media.Brush)FindResource("TextMain")
-        };
-
-        void Load()
-        {
-            var rows = Process.GetProcesses()
-                .Select(p =>
+                if (_ramText != null)
                 {
-                    try
-                    {
-                        return new
-                        {
-                            p.ProcessName,
-                            p.Id,
-                            MemoryMB = Math.Round(p.WorkingSet64 / 1024d / 1024, 1)
-                        };
-                    }
-                    catch
-                    {
-                        return null;
-                    }
-                })
-                .Where(x => x != null)
-                .OrderByDescending(x => x!.MemoryMB)
-                .Take(100)
-                .ToList();
+                    double memoryMb =
+                        _currentProcess.WorkingSet64 / 1024.0 / 1024.0;
 
-            list.ItemsSource = rows;
+                    _ramText.Text = $"{memoryMb:F0} MB";
+                }
+
+                if (_diskText != null)
+                {
+                    var drive = new DriveInfo(
+                        Path.GetPathRoot(Environment.GetFolderPath(
+                            Environment.SpecialFolder.LocalApplicationData))
+                    );
+
+                    if (drive.IsReady)
+                    {
+                        double freeGb =
+                            drive.AvailableFreeSpace / 1024.0 / 1024.0 / 1024.0;
+
+                        _diskText.Text = $"{freeGb:F1} GB livres";
+                    }
+                }
+
+                if (_cpuText != null)
+                {
+                    _cpuText.Text = "Monitoramento ativo";
+                }
+
+                if (_statusText != null)
+                {
+                    _statusText.Text =
+                        $"Última atualização: {DateTime.Now:HH:mm:ss}";
+                }
+            }
+            catch
+            {
+                if (_statusText != null)
+                {
+                    _statusText.Text = "Não foi possível atualizar os dados.";
+                }
+            }
         }
 
-        refresh.Click += (_, _) => Load();
-
-        stack.Children.Add(refresh);
-        stack.Children.Add(list);
-
-        Load();
-
-        SetPage("System Monitor", "Lista de processos e consumo aproximado de memória.", stack);
-    }
-
-    private void ShowSettings()
-    {
-        var stack = new StackPanel();
-
-        stack.Children.Add(new TextBlock
+        private void ShowCleaner()
         {
-            Text = "Configurações",
-            FontSize = 20,
-            FontWeight = FontWeights.Bold
-        });
+            SetPage(
+                "Cleaner",
+                "Ferramentas para analisar arquivos temporários."
+            );
 
-        stack.Children.Add(new TextBlock
+            var info = new TextBlock
+            {
+                Text =
+                    "A análise e a limpeza de arquivos serão implementadas " +
+                    "nas próximas etapas. Nenhum arquivo será apagado nesta versão.",
+                FontSize = 15,
+                Foreground = Brushes.White,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 10, 0, 20)
+            };
+
+            _currentPage.Children.Add(info);
+
+            var openCleaner = new Button
+            {
+                Content = "Abrir Cleaner",
+                Width = 140,
+                Height = 40,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+
+            openCleaner.Click += (_, _) =>
+            {
+                MessageBox.Show(
+                    "O módulo Cleaner está sendo preparado.",
+                    "Windows Cleaner",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information
+                );
+            };
+
+            _currentPage.Children.Add(openCleaner);
+        }
+
+        private void ShowMonitor()
         {
-            Text = "Esta primeira versão funciona localmente e não exige conta. Os módulos serão adicionados por etapas.",
-            Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 10, 0, 0)
-        });
+            SetPage(
+                "System Monitor",
+                "Informações básicas do aplicativo."
+            );
 
-        stack.Children.Add(new TextBlock
+            _currentPage.Children.Add(new TextBlock
+            {
+                Text =
+                    "Memória utilizada pelo Windows Cleaner: " +
+                    $"{_currentProcess.WorkingSet64 / 1024 / 1024} MB",
+                Foreground = Brushes.White,
+                FontSize = 16
+            });
+        }
+
+        private void ShowPerformance()
         {
-            Text = $"Pasta de dados: {Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)}\\WindowsCleaner",
-            Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 16, 0, 0)
-        });
+            SetPage(
+                "Performance",
+                "Gerenciamento de desempenho."
+            );
 
-        SetPage("Settings", "Preferências do aplicativo", stack);
+            AddInformation(
+                "O módulo Performance será desenvolvido nas próximas etapas."
+            );
+        }
+
+        private void ShowNetwork()
+        {
+            SetPage(
+                "Network Tools",
+                "Ferramentas de conectividade."
+            );
+
+            AddInformation(
+                "As ferramentas de rede serão adicionadas nas próximas etapas."
+            );
+        }
+
+        private void ShowSettings()
+        {
+            SetPage(
+                "Settings",
+                "Configurações do Windows Cleaner."
+            );
+
+            AddInformation(
+                "As configurações do aplicativo serão implementadas em breve."
+            );
+        }
+
+        private void AddInformation(string message)
+        {
+            _currentPage.Children.Add(new TextBlock
+            {
+                Text = message,
+                FontSize = 15,
+                Foreground = Brushes.White,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 10, 0, 0)
+            });
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _timer.Stop();
+            _currentProcess.Dispose();
+
+            base.OnClosed(e);
+        }
     }
 }
